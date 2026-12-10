@@ -20,6 +20,7 @@ setup(
         # "requests>=2.28",
         "matplotlib>=3.10.9",
         "numpy>=2.4.4",
-        "sympy>=1.14.0"
+        "sympy>=1.14.0",
+        "Library"
     ],
 )

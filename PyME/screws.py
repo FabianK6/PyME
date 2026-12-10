@@ -25,7 +25,7 @@ gewählten Schraube herausgesucht werden.
 Danach können die Sicherheiten und das Anzugsdrehmoment der Schraube ermittelt werden sowie ein Spannungsschaubild gezeichnet werden.
 connection.calculation(...)
 """
-from .materials import Solid
+from Library.solids import Solid
 import numpy as np
 from .misc import _e, _f
 
@@ -342,28 +342,26 @@ class ScrewConnection(object):
 
         )
 
-    def precalculation_markdown(self) -> str:
+    def precalculation_markdown(self, neededAssemblyForce) -> str:
         """Wie precalculation(), liefert aber die Rechnung als Markdown."""
-        (powerfactor, clampingforce, stickforce, neededAssemblyForce,
-         compressionSetValue, delta_s, delta_t, pairs) = self.precalculation()
         d = self.screw.nominalDiameter
         h = self.clamping_piece.thickness
         lines = [
             "### Vorberechnung der Schraubenverbindung",
             "---",
             "#### Nachgiebigkeiten",
-            rf"Nachgiebigkeit der Schraube: $ \delta_S = {_e(delta_s)} \, \frac{{\text{{mm}}}}{{\text{{N}}}} $",
-            rf"Nachgiebigkeit der verspannten Teile: $ \delta_T = \frac{{h}}{{A_{{ers}} E_T}} = {_e(delta_t)} \, \frac{{\text{{mm}}}}{{\text{{N}}}} $",
-            rf"Kraftverhältnis: $ \Phi_n = n \frac{{\delta_T}}{{\delta_S + \delta_T}} = {self.forceapplication} \cdot \frac{{{_e(delta_t)}}}{{{_e(delta_s)} + {_e(delta_t)}}} = {powerfactor:.3f} $",
+            rf"Nachgiebigkeit der Schraube: $ \delta_S = {_e(self.delta_s)} \, \frac{{\text{{mm}}}}{{\text{{N}}}} $",
+            rf"Nachgiebigkeit der verspannten Teile: $ \delta_T = \frac{{h}}{{A_{{ers}} E_T}} = {_e(self.delta_t)} \, \frac{{\text{{mm}}}}{{\text{{N}}}} $",
+            rf"Kraftverhältnis: $ \Phi_n = n \frac{{\delta_T}}{{\delta_S + \delta_T}} = {self.forceapplication} \cdot \frac{{{_e(self.delta_t)}}}{{{_e(self.delta_s)} + {_e(self.delta_t)}}} = {self.powerfactor:.3f} $",
             "#### Kräfte",
-            rf"Setzbetrag: $ f_Z = 3.29 \left( \frac{{h}}{{d}} \right)^{{0.34}} \cdot 10^{{-3}} = 3.29 \left( \frac{{{h}}}{{{d}}} \right)^{{0.34}} \cdot 10^{{-3}} = {compressionSetValue:.4f} \, \text{{mm}} $",
-            rf"Setzkraft: $ F_Z = \frac{{f_Z}}{{\delta_S + \delta_T}} = {_f(stickforce)} \, \text{{N}} $",
-            rf"Klemmkraft: $ F_{{Kl}} = F_V - F_B (1 - \Phi_n) = {_f(clampingforce)} \, \text{{N}} $",
+            rf"Setzbetrag: $ f_Z = 3.29 \left( \frac{{h}}{{d}} \right)^{{0.34}} \cdot 10^{{-3}} = 3.29 \left( \frac{{{h}}}{{{d}}} \right)^{{0.34}} \cdot 10^{{-3}} = {self.compressionSetValue:.4f} \, \text{{mm}} $",
+            rf"Setzkraft: $ F_Z = \frac{{f_Z}}{{\delta_S + \delta_T}} = {_f(self.stickforce)} \, \text{{N}} $",
+            rf"Klemmkraft: $ F_{{Kl}} = F_V - F_B (1 - \Phi_n) = {_f(self.clampingforce)} \, \text{{N}} $",
             rf"Erforderliche Montagekraft: $ F_{{VM}} = k_A \left( F_{{Kl}} + F_B (1 - \Phi_n) + F_Z \right) = {_f(neededAssemblyForce)} \, \text{{N}} $",
             "#### Mögliche Schrauben mit $ F_S \\geq F_{VM} $",
         ]
-        if pairs:
-            lines.append("\n".join(f"- {p}" for p in pairs))
+        if self.pairs:
+            lines.append("\n".join(f"- {p}" for p in self.pairs))
         else:
             lines.append("Keine Schraube im Tabellenbereich erfüllt die Anforderung.")
         return "\n\n".join(lines)

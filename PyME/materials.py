@@ -151,7 +151,7 @@ class Solid(object):
         for key in p:
             if not key == "units":
                 text.append(f"{key}: {p.get(key)} [{self.units.get(key)}]")
-        return "\n\n".join(text)
+        return "\n".join(text)
 
 
 class Steel_S235(Solid):

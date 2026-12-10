@@ -17,8 +17,9 @@ conn.calc_lateral_force(K_A=1.0, force=300, loadCase="pulsating")
 display(Markdown(conn.markdown()))
 """
 import numpy as np
-from .materials import Solid
 from .misc import _f
+from Library.solids import Solid
+
 
 # Faktoren auf R_m (Gl. 9.1 bis 9.4)
 _LOADCASES_ = {
@@ -172,7 +173,6 @@ class PinConnection(object):
         self.pressed_part = pressed_part
         self.shear_planes = shear_planes
 
-    # ------------------------------------------------------------------ Nachweise
     def _p_zul(self, partRm, loadCase):
         f = _LOADCASES_[loadCase]["p"]
         if f is None:
@@ -253,7 +253,6 @@ class PinConnection(object):
         stresses, safeties = self._run(F_Q, loadCase, lever, p_zul)
         return stresses, safeties, self.markdown()
 
-    # ------------------------------------------------------------------ Markdown
     def markdown(self) -> str:
         """Rechnung als Markdown (nach calc_torque_transition() oder calc_lateral_force())."""
         pin = self.pin
