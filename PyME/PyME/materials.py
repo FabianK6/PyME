@@ -122,6 +122,12 @@ class Solid(object):
         self.sigma_Bs = sigma_Bs
         self.tau_Dw = tau_Dw
         self.tau_Ds = tau_Ds
+        self.units = {
+            "density": "kg/m³", "young": "N/mm²", "shear": "N/mm²",
+            "poisson": "1", "Rm": "N/mm²", "Re": "N/mm²",
+            "sigma_ZDw": "N/mm²", "sigma_ZDs": "N/mm²", "sigma_Bw": "N/mm²",
+            "sigma_Bs": "N/mm²", "tau_Dw": "N/mm²", "tau_Ds": "N/mm²"
+        }
         
     def dynamic(self, mode, d1, d2, tk, SD):
         match mode:
@@ -138,6 +144,14 @@ class Solid(object):
             case "B3":
                 sigma = self.sigma_Bw
         return d1 * d2 * sigma / (tk, SD)
+
+    def markdown(self):
+        text = [f"{self.__class__}"]
+        p = self.__dict__
+        for key in p:
+            if not key == "units":
+                text.append(f"{key}: {p.get(key)} [{self.units.get(key)}]")
+        return "\n\n".join(text)
 
 
 class Steel_S235(Solid):

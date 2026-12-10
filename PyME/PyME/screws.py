@@ -235,10 +235,10 @@ class ScrewConnection(object):
 
         AN = self.screw.nominalDiameter ** 2 / 4 * np.pi
         A3 = self.screw.coreDiameter ** 2 * np.pi / 4
-        lG = self.clamping_piece[0] - self.screw.shaftLength
+        lG = self.clamping_piece.thickness - self.screw.shaftLength
         a = ((self.screw.shaftLength + l_ko) / AN + (l_Ge + lG) / A3)
-        b = 0.4 * self.screw.nominalDiameter / (self.threaded_piece[0].young * AN)
-        delta_s = 1 / self.screw.young * a + b
+        b = 0.4 * self.screw.nominalDiameter / (self.threaded_piece.material.young * AN)
+        self.delta_s = 1 / self.screw.young * a + b
 
         ### Calculation of elongation of Pieces ###
         logic1 = self.screw.headDiameter <= self.outerDiameter
@@ -247,22 +247,20 @@ class ScrewConnection(object):
         if logic1 or logic2:
             s1 = (self.screw.headDiameter ** 2 - bore_diameter ** 2)
             s2 = (self.outerDiameter - self.screw.headDiameter)
-            x = (
-                            self.clamping_piece.thickness * self.screw.headDiameter / self.outerDiameter ** 2) ** (
-                            1 / 3)
+            x = (self.clamping_piece.thickness * self.screw.headDiameter / self.outerDiameter ** 2) ** (1 / 3)
             A_ers = np.pi / 4 * s1 + np.pi / 8 * self.screw.headDiameter * s2 * ((x + 1) ** 2 - 1)
         elif logic3:
             A_ers = np.pi * (self.outerDiameter ** 2 - bore_diameter ** 2) / 4
         try:
-            delta_t = self.clamping_piece.thickness / (A_ers * self.threaded_piece.material.young)
+            self.delta_t = self.clamping_piece.thickness / (A_ers * self.threaded_piece.material.young)
         except Exception:
-            delta_t = 0
+            self.delta_t = 0
         ### Ermitteln der benötigten Schraube
-        compressionSetValue = 3.29 * (self.clamping_piece.thickness / self.screw.nominalDiameter) ** 0.34 * 10 ** (-3)
-        powerfactor = self.forceapplication * delta_t / (delta_s + delta_t)
-        clampingforce = self.staticforce - self.appliedforce * (1 - powerfactor)
-        stickforce = compressionSetValue / (delta_s + delta_t)
-        neededAssemblyForce = self.fasteningstyle * (clampingforce + self.appliedforce * (1 - powerfactor) + stickforce)
+        self.compressionSetValue = 3.29 * (self.clamping_piece.thickness / self.screw.nominalDiameter) ** 0.34 * 10 ** (-3)
+        self.powerfactor = self.forceapplication * self.delta_t / (self.delta_s + self.delta_t)
+        self.clampingforce = self.staticforce - self.appliedforce * (1 - self.powerfactor)
+        self.stickforce = self.compressionSetValue / (self.delta_s + self.delta_t)
+        neededAssemblyForce = self.fasteningstyle * (self.clampingforce + self.appliedforce * (1 - self.powerfactor) + self.stickforce)
 
         mask = _SCREWTABLE_ >= neededAssemblyForce
         rows, cols = np.where(mask)
@@ -271,37 +269,18 @@ class ScrewConnection(object):
             f"{_SCREWSIZES_[r]} x {_PITCHTABLE_[r]} - {_SCREWCLASSES_[c]}, FS = {_SCREWTABLE_[r, c]} N"
             for r, c in zip(rows, cols)
         ]
-        return powerfactor, clampingforce, stickforce, neededAssemblyForce, compressionSetValue, delta_s, delta_t, pairs
+        return neededAssemblyForce, pairs
 
     def calculation(
-            self, powerfactor, clampingforce, stickforce, assemblyforce, compressionSetValue, delta_s, delta_t
+            self, assemblyforce
     ):
         """
         Calculate Screwconnection taking screw elongation and workpiece squashing into account.
 
         calculates the following attributes:
-            delta_s (float): Elongation of the screw δ_s [1]
-            delta_t (float): retraction of the clamped piece δ_t [1]
-            powerfactor (float): Φn [1]
-            clampingforce (float): F_Kl [N]
-            stickforce (float): F_Z [N]
             assemblyforce (float): F_VM [N]
-            threadtorquep (float): torque in thread when losening M_G+ [Nmm]
-            threadtorquen (float): torque in thread when fastening M_G- [Nmm]
-            fasteningtorque (float): assembly torque of the screw M_A [Nmm]
-            sigma_M (float): assemblystress σ_M [MPa]
-            tauTp (float): screw polar strain when losening [MPa]
-            tauTn (float): screw polar strain when fastening [MPa]
-            sigma_redp (float): reduced screwstress when losening [MPa]
-            sigma_redn (float): reduced screwstress when fastening [MPa]
         """
-        self.delta_s = delta_s
-        self.delta_t = delta_t
-        self.powerfactor = powerfactor
-        self.clampingforce = clampingforce
         self.assemblyforce = assemblyforce
-        self.stickforce = stickforce
-        self.compressionSetValue = compressionSetValue
 
         self.screwHeadArea = (self.screw.headDiameter**2 - (self.screw.nominalDiameter + 1)**2) * np.pi / 4
         Rpzul = self.screw.Rp_02 * 0.9
