@@ -1,11 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Created on Mon May 18 23:08:41 2026
-
-@author: fabian
-"""
-
 from setuptools import setup, find_packages
 
 setup(

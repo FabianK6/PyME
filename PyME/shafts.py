@@ -5,10 +5,10 @@ Created on Wed May 20 22:27:04 2026
 
 @author: fabian
 """
-
+from PyFEM import nodes, framesystems, elements
 import numpy as np
-import bending as bd
 from Library.solids import Solid
+from Library.shapes2D import Shape2D
 
 
 class SlotStone(object):
@@ -31,46 +31,29 @@ class SlotStone(object):
 class Shaft(object):
     def __init__(
         self,
-        length: float|int,
-        diameter: float|int,
+        setOfNodes: list[nodes.Node],
+        setOfShapes: list[Shape2D],
+        material: Solid,
         K_A: float|int = 1.5,
         torque: float|int = 0,
-        setOfNodes: list = [],
-        material: Solid = None,
     ):
         """
         Shaft-Object used for stress-strain analysis
 
-        setOfNodes should look like this:
-        setOfNodes = [\n
-        [0, btype, I, [Qx, Fy, Mb]], \n
-        ..., \n
-        [xi, btype, I, [Qxi, Fyxi, Mbxi]] \n
-        ] \n
-        btype can be one of the following if it is a bearing: "boundary", "mid", "rigid", "loose", "glider" \n
-        and if btype is a pure load: "load" \n
-        Qx is a distributed load and can contain "x" as a symbol (symoy.abc.x) [N/mm]. \n
-        Fy is a point load [N]. \n
-        Mb is a bending torque [Nmm].
-
         Args:
-            length (float): length of the shaft [mm]
-            diameter (float): smallest diameter of the shaft [mm]
+            setOfNodes (list, optional): list of nodes of the shaft (bearings and such)
+            material (Solid, optional): Material of the Shaft. Defaults to None.
             K_A (float, optional): Application factor. Defaults to 1.5.
             torque (float, optional): Torque acting on the shaft [Nmm]. Defaults to 0.
-            setOfNodes (list, optional): bearings, forces and loads as a 2D-array. Defaults to [].
-            material (Solid, optional): Material of the Shaft. Defaults to None.
         """
-        self.length = length
-        self.diameter = diameter
         self.K_A = K_A
         self.setOfNodes = setOfNodes
+        self.setOfShapes = setOfShapes
         self.torque = torque
         self.material = material
         
     def calculate_bending(
-        self, 
-        tol: float = 1e-26
+        self
     ):
         """
         Calculate Q(x), M(x), w(x) and W(x) where: \n
@@ -79,71 +62,25 @@ class Shaft(object):
         w(x) is the tilt of the axis at position x \n
         W(x) is the displacement of the axis at position x \n
 
-        Args:
-            tol (float): tolerance between x and xi. needed for calculating the position of the max bending moment.
-        :returns: [[arrays Qx, Mx, wx, Wx], [callables Q(x), M(x), w(x), W(x)],
-
+        :returns:
+            system, ('displacements', 'reactions', 'element_forces', 'extremes_per_element', 'extremes', 'equilibrium', 'u_max', 'auto_fixed')
         """
-        bmid = []
-        for i, node in enumerate(self.setOfNodes):
-            nmid = bd.SymNode(
-                    subscript=i+1, 
-                    position=node[0],
-                    inertia=node[2],
-                    young=self.material.young
+        els = []
+        self.setOfNodes[-1].force *= self.K_A
+        for i, b in enumerate(self.setOfNodes[:-1]):
+            b.force *= self.K_A
+            s = self.setOfShapes[i]
+            els.append(
+                elements.Element(
+                    start=b, end=self.setOfNodes[i+1], subscript=i+1,
+                    E=self.material.young, A=s.A, I=s.Iy,
+                    hinge_start=False, hinge_end=False
                 )
-            match node[1]:
-                case "boundary":
-                    bmid.append(
-                        nmid.set_as_boundarybearing().set_force(node[3][1], node[3][2]).set_load(node[3][0])
-                    )
-                case "mid":
-                    bmid.append(
-                        nmid.set_as_midbearing().set_force(node[3][1], node[3][2]).set_load(node[3][0])
-                    )
-                case "loose":
-                    bmid.append(
-                        nmid.set_as_loose().set_force(node[3][1], node[3][2]).set_load(node[3][0])
-                    )
-                case "rigid":
-                    bmid.append(
-                        nmid.set_as_rigid().set_force(node[3][1], node[3][2]).set_load(node[3][0])
-                    )
-                case "glider":
-                    bmid.append(
-                        nmid.set_as_glider().set_force(node[3][1], node[3][2]).set_load(node[3][0])
-                    )
-                case "load":
-                        bmid.append(
-                        nmid.set_force(node[3][1], node[3][2]).set_load(node[3][0])
-                    )
-
-        elements = []
-        for i, b in enumerate(bmid[:-1]):
-            elements.append(
-                bd.SubSegment(b, bmid[i+1], i+1)
             )
-        smid = bd.BeamSystem(elements, bmid)
-        
-        smid.solve_system()
-        vmid = smid.plot_system()
-        positions = np.array(vmid[2])
-        forces = np.array(vmid[0][0])
-        moments = np.array(vmid[0][1])
-        i_xi = np.argmax(np.abs(moments))
-        self.Mbmax = abs(moments[i_xi])
-        self.xi = positions[i_xi]
-        
-        self.bearingforces = []
-        for b in self.setOfNodes:
-            if b[1] != "load":
-                pos = b[0]
-                closest = np.argmin(np.abs(positions - pos))
-                if np.abs(positions[closest] - pos) < tol:
-                    force = forces[closest]
-                    self.bearingforces.append(force)
+        smid = framesystems.FrameSystem(elements=els, nodes=self.setOfNodes)
+        smid.solve()
+        return smid, smid.results()
 
-        return vmid, self.xi, self.bearingforces
 
     def set_diameter(
             self, bending: bool,
@@ -162,7 +99,7 @@ class Shaft(object):
         else:
             if bending:
                 try:
-                    self.Mv = np.sqrt((self.Mbmax) ** 2 + 0.75 * (p * self.torque * self.K_A) ** 2)
+                    self.Mv = np.sqrt((self.Mbmax * self.K_A) ** 2 + 0.75 * (p * self.torque * self.K_A) ** 2)
                 except Exception as e:
                     if bigBearingDistance:
                         self.Mv = 2.1 * self.torque * self.K_A
@@ -172,27 +109,8 @@ class Shaft(object):
             else:
                 d = 2.7 * (self.torque * self.K_A / self.material.tau_Ds) ** (1 / 3)
         self.designDiameter = d
+        return d
 
-    def markdown(self):
-        # tau = T / Wp -> Wp = T / tau
-        Wp = self.torque * self.K_A / self.material.tau_Ds * 4
-        dt = (Wp / np.pi * 16) ** (1 / 3)
-        return (
-            r" ### Welle " " \n "
-            " *** " " \n "
-            r" Position des maximalen Biegemoments: "
-            f" $ x_i = {self.xi} mm $ " " \n "
-            r" Maximales Biegemoment "
-            r" $ M_{bmax} = M(x_i) = " f"{int(self.Mbmax)} Nmm " r" $ " " \n "
-            r" Vergleichsspannung: $ M_v = " f" {int(self.Mv)} Nmm"
-            r" Entwurfsdurchmesser der Welle: "
-            r" $ d_{min} = " f" {round(self.designDiameter, 1)} " r" mm $ " " \n "
-            r" mindestdurchmesser der Welle am Ende: "
-            r" $ d_t = " f" {round(dt, 1)} mm " r" $ " " \n "
-            " #### Querkräfte "  " \n "
-            " *** " " \n "
-            f" $ F_A, F_B, ..., F_Z = {np.round(np.array(self.bearingforces), 1)} N $ " " \n "
-        )
 
     def calculate_polygon_connection(self, form, d1, d2, e1, c):
         """
@@ -205,11 +123,11 @@ class Shaft(object):
             e1 (float): geometrischer Parameter laut RM/TB 12-5 [mm]
             c (float): Profilfaktor \n
                 für P3G \n
-                >>> wenn d4 <= 35 mm: c = 1,44 \n
-                >>> sonst wenn d > 35 mm: c = 1,2 \n
+                wenn d4 <= 35 mm: c = 1,44 \n
+                sonst wenn d > 35 mm: c = 1,2 \n
                 \n
                 für P4C \n
-                >>> c = 0,7
+                c = 0,7
 
         Rückgabe:
             tuple: Druck
@@ -241,47 +159,9 @@ class Shaft(object):
         text = (
             r"  "
             )
-        
-class HollowShaft(Shaft):
-    def __init__(
-        self, length: float, 
-        diameter: float,
-        innerDiameter: float,
-        K_A: float, 
-        torque: float, 
-        setOfNodes: list,
-        material: Solid
-    ):
-        """
-        Hollow-Shaft-Object used for stress-strain analysis
-        
-        For Nodes: use either boundary, mid, loose, rigid, glider or load as type
-        you can apply forces on each type.
-        setOfNodes should look like this:
-        >>> setOfNodes = [
-        >>>     [0, "bearing", [Qx, Fy, Mb]],
-        >>>     ...,
-        >>>     [xi, "load", [Qxi, Fyxi, Mbxi]]    
-        >>> ]
 
-        Args:
-            length (float): length of the shaft [mm]
-            diameter (float): smallest diameter of the shaft [mm]
-            K_A (float, optional): Application factor. Defaults to 1.5.
-            torque (float, optional): Torque acting on the shaft [Nmm]. Defaults to 0.
-            setOfNodes (list, optional): bearings, forces and loads as a 2D-array. Defaults to [].
-            material (Solid, optional): Material of the Shaft. Defaults to None.
-        """
-        
-        super().__init__(
-            length, diameter, 
-            K_A, torque, 
-            setOfNodes, material)
-        
-        self.innerDiameter = innerDiameter
-
-    def set_diameter(
-            self, bending: bool,
+    def set_hollow_shaft_diameter(
+            self, innerDiameter: float, bending: bool,
             bigBearingDistance: bool
     ):
         """
@@ -292,11 +172,11 @@ class HollowShaft(Shaft):
             bending (bool): Ist das Biegemoment bekannt?
             bigBearingDistance (bool): Sind die Lager weit voneinander entfernt?
         """
-        k = self.innerDiameter / self.diameter
+        k = innerDiameter / self.diameter
         p = self.material.sigma_Bw / (1.73 * self.material.tau_Ds)
         if not self.torque:
             d = 3.4 * (self.Mbmax / ((1 - k ** 4) * self.material.sigma_Bw)) ** (1 / 3)
-            self.Mv = self.Mbmax * self.K_A
+            self.Mv = self.Mbmax
         else:
             if bending:
                 try:
@@ -311,24 +191,106 @@ class HollowShaft(Shaft):
                 d = 2.7 * (self.torque * self.K_A / ((1 - k ** 4) * self.material.tau_Ds)) ** (1 / 3)
                 self.Mv = self.torque * self.K_A
         self.designDiameter = d
+        return d
 
-    def markdown(self):
-        # tau = T / Wp -> Wp = T / tau
-        Wp = self.torque * self.K_A / self.material.tau_Ds * 4
-        dt = (Wp / np.pi * 16 + self.innerDiameter ** 3) ** (1 / 3)
-        return (
-            r" ### Welle " " \n "
-            " *** " " \n "
-            r" Position des maximalen Biegemoments: "
-            f" $ x_i = {self.xi} mm $ " " \n "
-            r" Maximales Biegemoment "
-            r" $ M_{bmax} = M(x_i) = " f"{int(self.Mbmax)} Nmm " r" $ " " \n "
-            r" Vergleichsspannung: $ M_v = " f" {int(self.Mv)} Nmm"
-            r" Entwurfsdurchmesser der Welle: "
-            r" $ d_{min} = " f" {round(self.designDiameter, 1)} " r" mm $ " " \n "
-            r" mindestdurchmesser der Welle am Ende: "
-            r" $ d_t = " f" {round(dt, 1)} mm " r" $ " " \n "
-            " #### Querkräfte "  " \n "
-            " *** " " \n "
-            f" $ F_A, F_B, ..., F_Z = {np.round(np.array(self.bearingforces), 1)} N $ " " \n "
-        )
+
+    def markdown(self) -> str:
+        """Create a Markdown report of the shaft design calculation."""
+
+        lines = [
+            "# Wellenauslegung",
+            "",
+            "## 1. Werkstoffkennwerte",
+            "",
+            f"- Biegewechselfestigkeit: "
+            f"$\\sigma_{{BW}} = {self.material.sigma_Bw:.3f}\\,\\mathrm{{N/mm^2}}$",
+            f"- Torsionsdauerfestigkeit: "
+            f"$\\tau_{{DS}} = {self.material.tau_Ds:.3f}\\,\\mathrm{{N/mm^2}}$",
+            f"- Streckgrenze: "
+            f"$R_e = {self.material.Re:.3f}\\,\\mathrm{{N/mm^2}}$",
+            f"- Anwendungsfaktor: $K_A = {self.K_A}$",
+            "",
+            "## 2. Belastung",
+            "",
+            f"- Maximales Biegemoment: "
+            f"$M_{{b,\\max}} = {getattr(self, 'Mbmax', 0):.3f}\\,\\mathrm{{Nmm}}$",
+            f"- Drehmoment: $T = {self.torque:.3f}\\,\\mathrm{{Nmm}}$",
+            "",
+            "Das Biegemoment berücksichtigt den Anwendungsfaktor "
+            "bereits über die Knotenkräfte. Der Faktor wird deshalb "
+            "auf das Biegemoment nicht erneut angewendet.",
+            "",
+            "## 3. Berechnung des Entwurfsdurchmessers",
+            "",
+        ]
+
+        p = self.material.sigma_Bw / (1.73 * self.material.tau_Ds)
+
+        lines.extend([
+            "Das Verhältnis der Werkstoffkennwerte beträgt:",
+            "",
+            f"$$p = \\frac{{\\sigma_{{BW}}}}{{1.73\\,\\tau_{{DS}}}}"
+            f" = {p:.5f}$$",
+            "",
+        ])
+
+        if not hasattr(self, "designDiameter"):
+            lines.extend([
+                "**Keine Berechnung vorhanden.** "
+                "Bitte zuerst die Durchmesserberechnung ausführen.",
+                "",
+            ])
+        else:
+            d = self.designDiameter
+
+            if self.torque == 0:
+                lines.extend([
+                    "Es liegt kein Drehmoment an. Der Durchmesser "
+                    "wird anhand der Biegebeanspruchung bestimmt:",
+                    "",
+                    "$$d = 3.4\\sqrt[3]{"
+                    "\\frac{M_{b,\\max}}{\\sigma_{BW}}}$$",
+                    "",
+                    f"$$d = 3.4\\sqrt[3]{{"
+                    f"\\frac{{{self.Mbmax:.3f}}}"
+                    f"{{{self.material.sigma_Bw:.3f}}}}}"
+                    f" = {d:.3f}\\,\\mathrm{{mm}}$$",
+                    "",
+                ])
+            elif hasattr(self, "Mv"):
+                lines.extend([
+                    "Das verwendete Vergleichsmoment beträgt:",
+                    "",
+                    f"$$M_v = {self.Mv:.3f}\\,\\mathrm{{Nmm}}$$",
+                    "",
+                    "Der berechnete Entwurfsdurchmesser beträgt:",
+                    "",
+                    f"$$d = {d:.3f}\\,\\mathrm{{mm}}$$",
+                    "",
+                ])
+            else:
+                lines.extend([
+                    f"Der berechnete Entwurfsdurchmesser beträgt "
+                    f"$d = {d:.3f}\\,\\mathrm{{mm}}$.",
+                    "",
+                ])
+
+        lines.extend([
+            "## 4. Ergebnis und Festigkeitsnachweis",
+            "",
+        ])
+
+        if hasattr(self, "designDiameter"):
+            lines.extend([
+                f"Der berechnete Entwurfsdurchmesser beträgt "
+                f"**$d = {self.designDiameter:.3f}\\,\\mathrm{{mm}}$**.",
+                "",
+                "Der Entwurfsdurchmesser ist eine Vorbemessung. "
+                "Der abschließende Festigkeitsnachweis einschließlich "
+                "Biege- und Torsionsspannungen, Kerbeinfluss sowie "
+                "statischer und dynamischer Sicherheit ist separat "
+                "durchzuführen.",
+                "",
+            ])
+
+        return "\n".join(lines)

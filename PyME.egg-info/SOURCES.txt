@@ -1,3 +1,5 @@
+LICENSE
+README.md
 setup.py
 PyME/__init__.py
 PyME/bearings.py
