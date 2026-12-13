@@ -51,6 +51,11 @@ class Shaft(object):
         self.setOfShapes = setOfShapes
         self.torque = torque
         self.material = material
+        first = self.setOfNodes[0]
+        last =  self.setOfNodes[-1]
+        x = last.x - first.x
+        y = last.y - first.y
+        self.length = (x**2 + y**2)**0.5
         
     def calculate_bending(
         self
@@ -63,7 +68,7 @@ class Shaft(object):
         W(x) is the displacement of the axis at position x \n
 
         :returns:
-            system, ('displacements', 'reactions', 'element_forces', 'extremes_per_element', 'extremes', 'equilibrium', 'u_max', 'auto_fixed')
+            Mbmax, system, ('displacements', 'reactions', 'element_forces', 'extremes_per_element', 'extremes', 'equilibrium', 'u_max', 'auto_fixed')
         """
         els = []
         self.setOfNodes[-1].force *= self.K_A
@@ -78,8 +83,19 @@ class Shaft(object):
                 )
             )
         smid = framesystems.FrameSystem(elements=els, nodes=self.setOfNodes)
-        smid.solve()
-        return smid, smid.results()
+        obj, results = smid.solve()
+        self.Mbmax = max(
+            abs(results["extremes"]["M_max"]["value"]),
+            abs(results["extremes"]["M_min"]["value"])
+        )
+
+        self.Mbmax_position = (
+            results["extremes"]["M_max"]["x"]
+            if abs(results["extremes"]["M_max"]["value"])
+               >= abs(results["extremes"]["M_min"]["value"])
+            else results["extremes"]["M_min"]["x"]
+        )
+        return self.Mbmax, smid, smid.results()
 
 
     def set_diameter(
@@ -139,6 +155,8 @@ class Shaft(object):
                 er = (d1 - d2) / 4
                 dr = d2 + 2 * er
                 pressure = self.torque * self.K_A / (self.length * (np.pi * er * dr + 0.05 * dr ** 2))
+            case _:
+                raise ValueError(f"wrong form: {form}. must be 'P3G' or 'P4C'")
         s_min = c * (self.torque * self.K_A / (1.5 * self.length * self.material.Re)) ** (1 / 2)
         return pressure, s_min
     
@@ -209,20 +227,22 @@ class Shaft(object):
             f"- Streckgrenze: "
             f"$R_e = {self.material.Re:.3f}\\,\\mathrm{{N/mm^2}}$",
             f"- Anwendungsfaktor: $K_A = {self.K_A}$",
-            "",
+            ""
+        ]
+        lines.extend([
             "## 2. Belastung",
             "",
             f"- Maximales Biegemoment: "
-            f"$M_{{b,\\max}} = {getattr(self, 'Mbmax', 0):.3f}\\,\\mathrm{{Nmm}}$",
+            f"$M_{{b,\\max}} = {self.Mbmax:.3f}\\,\\mathrm{{Nmm}}$",
+            f"- Position des maximalen Biegemoments: "
+            f"$x = {self.Mbmax_position:.3f}\\,\\mathrm{{mm}}$",
             f"- Drehmoment: $T = {self.torque:.3f}\\,\\mathrm{{Nmm}}$",
             "",
-            "Das Biegemoment berücksichtigt den Anwendungsfaktor "
-            "bereits über die Knotenkräfte. Der Faktor wird deshalb "
-            "auf das Biegemoment nicht erneut angewendet.",
+            "Der Anwendungsfaktor ist bereits in den Knotenkräften "
+            "berücksichtigt und wird auf das Biegemoment nicht erneut "
+            "angewendet.",
             "",
-            "## 3. Berechnung des Entwurfsdurchmessers",
-            "",
-        ]
+        ])
 
         p = self.material.sigma_Bw / (1.73 * self.material.tau_Ds)
 

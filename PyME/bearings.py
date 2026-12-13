@@ -71,19 +71,19 @@ class RollerBearing(Bearing):
             
     def calc_with_constant_load(self, fL):
         """
-        calculate bearing according to Roloff Matek CH14
-        P = Fa x Y + Fr x X
-        C = P x fL / fn
-        fn = ((33+1/3)/f)^(1/p) where f = frequency and p = 3 if rollerbearing else 10/3
-        L10 = (C/P)^p
+        calculate bearing according to Roloff Matek CH14 \n
+        P = Fa x Y + Fr x X \n
+        C = P x fL / fn \n
+        fn = ((33+1/3)/f)^(1/p) where f = frequency and p = 3 if rollerbearing else 10/3 \n
+        L10 = (C/P)^p \n
 
         Args:
             fL (float): lifetime factor:
-            >>> -------------- | störungen durch Lagerwechsel
-            >>> Betriebsart--- | sehr gestört | weniger gestört
-            >>> Aussetzbetrieb | fL = 2...3.5 | fL = 1...2.5
-            >>> Zeitbetrieb--- | fL = 3...4.5 | fL = 2...4.0
-            >>> Dauerbetrieb-- | fL = 4...5.5 | fL = 3.5...5
+            -------------- | störungen durch Lagerwechsel
+            Betriebsart--- | sehr gestört | weniger gestört
+            Aussetzbetrieb | fL = 2...3.5 | fL = 1...2.5
+            Zeitbetrieb--- | fL = 3...4.5 | fL = 2...4.0
+            Dauerbetrieb-- | fL = 4...5.5 | fL = 3.5...5
         """
         radial = self.radialForce * self.radialFactor
         axial = self.axialForce * self.axialFactor

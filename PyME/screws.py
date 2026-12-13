@@ -145,6 +145,10 @@ class Screw(object):
         """Geometrie- und Festigkeitskennwerte der Schraube."""
         b = (self.nominalDiameter - self.coreDiameter) / self.pitch
         alpha_deg = np.degrees(self.pitchAngle)
+        i = _SCREWSIZES_[np.where(_SCREWSIZES_ == self.threadType + str(self.nominalDiameter))]
+        j = _SCREWCLASSES_[np.where(_SCREWCLASSES_ == self.toughnessClass)]
+        FS = _SCREWTABLE_[i, j]
+        MA = 0.17 * self.nominalDiameter * FS / 1000
         lines = [
             f"### Schraube {self.threadType.upper()}{self.nominalDiameter} x {self.pitch} - {self.toughnessClass}",
             "---",
@@ -157,6 +161,9 @@ class Screw(object):
             "#### Festigkeit",
             rf"Festigkeitsklasse {self.toughnessClass}: $ R_m = {self.Rm:.0f} \, \frac{{\text{{N}}}}{{\text{{mm}}^2}}, \quad R_{{p0.2}} = {self.Rp_02:.0f} \, \frac{{\text{{N}}}}{{\text{{mm}}^2}} $",
             rf"Ausschlagfestigkeit: $ \sigma_{{ASV}} = 0.85 \left( \frac{{150}}{{d}} + 45 \right) = {self.toleratedDynamicStress:.1f} \, \frac{{\text{{N}}}}{{\text{{mm}}^2}} $",
+            "#### Anzugsmoment",
+            r"Wenn die Schraube nur für annähernd unbelastete Verbindungen benutzt wird, kann dieses Anzugsmoment verwendet werden:",
+            rf"Anzugsmoment: $0.17 \times d \times F_S = 0.17 \times {self.nominalDiameter} \times {FS} = {np.round(MA)} Nm"
         ]
         return "\n\n".join(lines)
 
@@ -251,6 +258,8 @@ class ScrewConnection(object):
             A_ers = np.pi / 4 * s1 + np.pi / 8 * self.screw.headDiameter * s2 * ((x + 1) ** 2 - 1)
         elif logic3:
             A_ers = np.pi * (self.outerDiameter ** 2 - bore_diameter ** 2) / 4
+        else:
+            raise ValueError("no result for A_ers")
         try:
             self.delta_t = self.clamping_piece.thickness / (A_ers * self.threaded_piece.material.young)
         except Exception:
@@ -265,11 +274,11 @@ class ScrewConnection(object):
         mask = _SCREWTABLE_ >= neededAssemblyForce
         rows, cols = np.where(mask)
 
-        pairs = [
+        self.pairs = [
             f"{_SCREWSIZES_[r]} x {_PITCHTABLE_[r]} - {_SCREWCLASSES_[c]}, FS = {_SCREWTABLE_[r, c]} N"
             for r, c in zip(rows, cols)
         ]
-        return neededAssemblyForce, pairs
+        return neededAssemblyForce, self.pairs
 
     def calculation(
             self, assemblyforce
