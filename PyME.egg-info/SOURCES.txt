@@ -8,14 +8,12 @@ PyME/bending.py
 PyME/chains.py
 PyME/couplings.py
 PyME/gears.py
-PyME/materials.py
 PyME/misc.py
 PyME/pins.py
 PyME/pipes.py
 PyME/screws.py
 PyME/shafts.py
 PyME/springs.py
-PyME/struts.py
 PyME.egg-info/PKG-INFO
 PyME.egg-info/SOURCES.txt
 PyME.egg-info/dependency_links.txt

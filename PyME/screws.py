@@ -53,6 +53,53 @@ _SCREWTABLE_ = np.array([
     [158200, 438000, 623000, 729000],
 ])
 
+
+def provisorial_dimension(
+        shaftLength: float,
+        length: float,
+        screwForce: float,
+        clampingLength: float,
+        KA: float, saturation: float=0.9,
+        Rp_02: float = 640, young: float=210000
+) -> tuple[float, float, str]:
+    """
+    calculate tension area and diameter needed.
+
+    Args:
+        length (float): Länge der Schraube [mm]
+        shaftLength (float): Länge des Schraubenschafts [mm]
+        screwForce (float): Auf die Verbindung wirkende Zugkraft [N]
+        clampingLength (float): Dicke aller eingeklemmten Bauteile [mm]
+        KA (float): Anwendungsfaktor [1]
+        saturation (float): Ausnutzungsgrad der Streckgrenze der Schraube [1], Defaults to 0.9
+        Rp_02 (float): Streckgrenze der Schraube [MPa]
+        young (float): Elastizitätsmodul der Schraube [MPa]. Defaults to 210000
+
+    Return:
+        tension-cross-section, tension-diameter, markdown-text
+
+    """
+    if shaftLength / length < 0.01:
+        beta = 0.8
+    else:
+        beta = 1.1
+    As = screwForce / (Rp_02 * saturation * KA - beta * young * 0.011 / clampingLength)
+    ds = np.sqrt(As * 4 / np.pi)
+
+    lines = [
+        "### Provisorische Dimensionierung",
+        "---",
+        rf"Beiwert: $ \beta = {beta} $ (Schaftlänge {'< 1 %' if beta == 0.8 else '≥ 1 %'} der Schraubenlänge)",
+        rf"Mindest-Spannungsquerschnitt: "
+        rf"$$ A_{{S,min}} = \frac{{F}}{{R_{{p0.2}} \, \kappa \, k_A - \beta \, E \, \frac{{0.011}}{{l_K}}}} "
+        rf"= \frac{{{_f(screwForce)} }}{{{Rp_02:.0f} \cdot {saturation} \cdot {KA} - {beta} \cdot {_f(young)} \cdot \frac{{0.011}}{{{clampingLength}}}}} "
+        rf"= {As:.2f} \, \text{{mm}}^2 $$",
+        rf"Mindest-Spannungsdurchmesser: $ d_{{S,min}} = \sqrt{{\frac{{4 A_{{S,min}}}}{{\pi}}}} = {ds:.2f} \, \text{{mm}} $",
+        "Eine Schraube wählen, deren Spannungsquerschnitt mindestens so gross ist.",
+    ]
+    return As, ds, "\n\n".join(lines)
+
+
 class WorkPiece(object):
     def __init__(self, thickness: float|int, material: Solid):
         self.thickness = thickness
@@ -86,8 +133,9 @@ class Screw(object):
             young (float, optional): [Mpa]. Defaults to 210_000.
         """
         self.nominalDiameter = nominalDiameter
-        self.pitch = pitch
         self.threadType = threadType
+        nominalPitch = _PITCHTABLE_[self.threadType + str(self.nominalDiameter) == _SCREWSIZES_]
+        self.pitch = pitch if pitch > 0 else float(nominalPitch[0])
         self.headDiameter = headDiameter
         self.head = head
         self.threadLength = threadLength
@@ -108,6 +156,8 @@ class Screw(object):
             self.flankAngle = 55 / 180 * np.pi
             a = 0.6495
             b = 1.28
+        else:
+            raise NotImplementedError(f"{self.threadType} has not been implemented yet")
         self.flankDiameter = self.nominalDiameter - a * self.pitch
         self.coreDiameter = self.nominalDiameter - b * self.pitch
         self.strainCrossSection = (self.flankDiameter + self.coreDiameter)**2 * np.pi / 16
@@ -115,40 +165,15 @@ class Screw(object):
         self.pitchAngle = np.arctan(self.pitch / (self. flankDiameter * np.pi))
         self.toleratedDynamicStress = 0.85 * (150 / self.nominalDiameter + 45)
 
-    def provisorial_dimension(
-            self, screwForce,
-            clampingLength,
-            KA, saturation = 0.9
-        ) -> tuple:
-        """
-        calculate tension area and diameter needed.
-
-        Args:
-            scewForce (float): Force acting on the screw [N]
-            clampingLength (float): distance between screw head and nut/threaded piece [m]
-            KA (float): application factor
-            saturation (float): percentage used of the Rp0.2 value of the screw, must be in range [0, 1]
-
-        returns:
-            tension-cross-section, tension-diameter
-
-        """
-        if self.shaftLength / self.length < 0.01:
-            beta = 0.8
-        else:
-            beta = 1.1
-        As = screwForce / (self.Rp_02 * saturation * KA - beta * self.young * 0.011 / clampingLength)
-        ds = np.sqrt(As * 4 / np.pi)
-        return As, ds
-
     def markdown(self) -> str:
         """Geometrie- und Festigkeitskennwerte der Schraube."""
         b = (self.nominalDiameter - self.coreDiameter) / self.pitch
         alpha_deg = np.degrees(self.pitchAngle)
-        i = _SCREWSIZES_[np.where(_SCREWSIZES_ == self.threadType + str(self.nominalDiameter))]
-        j = _SCREWCLASSES_[np.where(_SCREWCLASSES_ == self.toughnessClass)]
-        FS = _SCREWTABLE_[i, j]
-        MA = 0.17 * self.nominalDiameter * FS / 1000
+        FS = _SCREWTABLE_[
+            _SCREWSIZES_ == self.threadType + str(self.nominalDiameter),
+            _SCREWCLASSES_ == self.toughnessClass
+        ]
+        MA = 0.17 * self.nominalDiameter * FS[0] / 1000
         lines = [
             f"### Schraube {self.threadType.upper()}{self.nominalDiameter} x {self.pitch} - {self.toughnessClass}",
             "---",
@@ -163,24 +188,7 @@ class Screw(object):
             rf"Ausschlagfestigkeit: $ \sigma_{{ASV}} = 0.85 \left( \frac{{150}}{{d}} + 45 \right) = {self.toleratedDynamicStress:.1f} \, \frac{{\text{{N}}}}{{\text{{mm}}^2}} $",
             "#### Anzugsmoment",
             r"Wenn die Schraube nur für annähernd unbelastete Verbindungen benutzt wird, kann dieses Anzugsmoment verwendet werden:",
-            rf"Anzugsmoment: $0.17 \times d \times F_S = 0.17 \times {self.nominalDiameter} \times {FS} = {np.round(MA)} Nm"
-        ]
-        return "\n\n".join(lines)
-
-    def provisorial_dimension_markdown(self, screwForce, clampingLength, KA, saturation=0.9) -> str:
-        """Wie provisorial_dimension(), liefert aber die Rechnung als Markdown."""
-        As, ds = self.provisorial_dimension(screwForce, clampingLength, KA, saturation)
-        beta = 0.8 if self.shaftLength / self.length < 0.01 else 1.1
-        lines = [
-            "### Provisorische Dimensionierung",
-            "---",
-            rf"Beiwert: $ \beta = {beta} $ (Schaftlänge {'< 1 %' if beta == 0.8 else '≥ 1 %'} der Schraubenlänge)",
-            rf"Mindest-Spannungsquerschnitt: "
-            rf"$$ A_{{S,min}} = \frac{{F}}{{R_{{p0.2}} \, \kappa \, k_A - \beta \, E \, \frac{{0.011}}{{l_K}}}} "
-            rf"= \frac{{{_f(screwForce)} }}{{{self.Rp_02:.0f} \cdot {saturation} \cdot {KA} - {beta} \cdot {_f(self.young)} \cdot \frac{{0.011}}{{{clampingLength}}}}} "
-            rf"= {As:.2f} \, \text{{mm}}^2 $$",
-            rf"Mindest-Spannungsdurchmesser: $ d_{{S,min}} = \sqrt{{\frac{{4 A_{{S,min}}}}{{\pi}}}} = {ds:.2f} \, \text{{mm}} $",
-            "Eine Schraube wählen, deren Spannungsquerschnitt mindestens so gross ist.",
+            rf"Anzugsmoment: $ 0.17 d F_S = 0.17 \times {self.nominalDiameter} \times {FS[0]} = {np.round(MA)} Nm $"
         ]
         return "\n\n".join(lines)
 
